@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lode Runner 淘金者</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: #1a1d24;
+      color: #f0f0f0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+    }
+    h1 { margin: 0 0 12px; font-size: 1.5rem; color: #ffd54f; }
+    .container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      justify-content: center;
+      align-items: flex-start;
+      max-width: 1020px;
+      width: 100%;
+    }
+    .game-panel {
+      background: #242833;
+      padding: 14px;
+      border-radius: 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+      text-align: center;
+    }
+    .hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-weight: bold;
+      font-size: 0.98rem;
+      padding: 0 4px;
+    }
+    canvas {
+      background: #000;
+      border: 3px solid #b71c1c;
+      border-radius: 4px;
+      display: block;
+      image-rendering: pixelated;
+    }
+    .controls {
+      margin-top: 12px;
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    input[type="text"] {
+      padding: 8px 10px;
+      border: 1px solid #555;
+      border-radius: 6px;
+      background: #12151c;
+      color: #fff;
+      font-size: 0.95rem;
+      width: 150px;
+    }
+    button {
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      background: #d32f2f;
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #b71c1c; }
+    .status {
+      margin-top: 8px;
+      min-height: 22px;
+      font-size: 0.9rem;
+      color: #ccc;
+    }
+    .help-text {
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: #9e9e9e;
+    }
+    .leaderboard-panel {
+      background: #242833;
+      padding: 14px;
+      border-radius: 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+      width: 280px;
+    }
+    .leaderboard-panel h2 {
+      margin: 0 0 10px;
+      font-size: 1.1rem;
+      color: #ffd54f;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 6px 4px;
+      border-bottom: 1px solid #353b4a;
+      text-align: left;
+    }
+    th:last-child, td:last-child { text-align: right; }
+  </style>
+</head>
+<body>
+  <h1>Lode Runner 淘金者</h1>
+
+  <div class="container">
+    <div class="game-panel">
+      <div class="hud">
+        <span>分數：<span id="score">0</span></span>
+        <span>寶藏：<span id="goldLeft">0</span></span>
+        <span>生命：<span id="lives">3</span> / 3</span>
+      </div>
+      <canvas id="gameCanvas" width="640" height="480"></canvas>
+      <div class="controls">
+        <input type="text" id="playerName" placeholder="輸入玩家名稱" maxlength="20" />
+        <button id="startBtn">開始遊戲</button>
+      </div>
+      <div class="status" id="statusMsg">收集所有金色寶藏與鑰匙，再進入上方逃生門！</div>
+      <div class="help-text">移動：← → / ↑ ↓（或 WASD）｜挖紅磚：Z（左下） / X（右下）</div>
+    </div>
+
+    <div class="leaderboard-panel">
+      <h2>
+        排行榜 Top 10
+        <button id="refreshBtn" style="padding: 4px 10px; font-size: 0.78rem;">重新整理</button>
+      </h2>
+      <table>
+        <thead>
+          <tr><th>#</th><th>玩家</th><th>分數</th></tr>
+        </thead>
+        <tbody id="leaderboardBody">
+          <tr><td colspan="3" style="text-align:center;color:#888;">尚無資料</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    // ====== 請填入您部署的 GAS 網頁應用程式網址 ======
+    const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxzLuHCaC-T7cul9qMFMC5n8FgYod0VV0RsOb2sWJ950_qL4pdfJEouCKSByf8tMt_z/exec";
+
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const goldLeftEl = document.getElementById("goldLeft");
+    const livesEl = document.getElementById("lives");
+    const statusMsg = document.getElementById("statusMsg");
+    const startBtn = document.getElementById("startBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const playerNameInput = document.getElementById("playerName");
+    const leaderboardBody = document.getElementById("leaderboardBody");
+
+    // 內建 Web Audio API 音效（免額外音檔）
+    let audioCtx = null;
+    function beep(freq, duration = 0.08, type = "square", vol = 0.12) {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    }
+
+    // 地圖設定：20 x 15 格，每格 32px (640 x 480)
+    const TILE = 32;
+    const COLS = 20;
+    const ROWS = 15;
+
+    // 圖塊代碼:
+    // # 紅磚, H 黃梯, - 綠橫桿, G 金幣/鑰匙, D 逃生門, P 玩家起點, E 敵人(殭屍)
+    const LEVEL_TEMPLATE = [
+      "####################",
+      "#      D           #",
+      "#H----###   E  E   #",
+      "#H           ######",
+      "#H P     G        #",
+      "#####   #####H#####",
+      "#            H    #",
+      "# G  ----    H    #",
+      "#####       ######",
+      "#       E    #   G#",
+      "#            #    #",
+      "###   G      # ####",
+      "#          E      #",
+      "#   E             H#",
+      "####################"
+    ];
+
+    let map = [];
+    let dugHoles = []; // { r, c, timer }
+    let player = {};
+    let enemies = [];
+    let exitPos = { r: 1, c: 7 };
+    let score = 0;
+    let lives = 3;
+    let totalGold = 0;
+    let collectedGold = 0;
+    let isRunning = false;
+    let gameLoopId = null;
+    let lastTime = 0;
+
+    // 鍵盤狀態
+    const keys = {};
+    document.addEventListener("keydown", (e) => {
+      keys[e.key.toLowerCase()] = true;
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+      }
+      if (isRunning) {
+        if (e.key.toLowerCase() === "z") digBrick(-1);
+        if (e.key.toLowerCase() === "x") digBrick(1);
+      }
+    });
+    document.addEventListener("keyup", (e) => {
+      keys[e.key.toLowerCase()] = false;
+    });
+
+    function loadLevel() {
+      map = [];
+      dugHoles = [];
+      enemies = [];
+      totalGold = 0;
+      collectedGold = 0;
+
+      for (let r = 0; r < ROWS; r++) {
+        const row = [];
+        for (let c = 0; c < COLS; c++) {
+          const ch = LEVEL_TEMPLATE[r][c] || " ";
+          if (ch === "P") {
+            player = {
+              x: c * TILE + TILE / 2,
+              y: r * TILE + TILE / 2,
+              speed: 115,
+              dir: 1
+            };
+            row.push(" ");
+          } else if (ch === "E") {
+            enemies.push({
+              x: c * TILE + TILE / 2,
+              y: r * TILE + TILE / 2,
+              speed: 58,
+              dir: Math.random() > 0.5 ? 1 : -1,
+              trappedTimer: 0
+            });
+            row.push(" ");
+          } else if (ch === "G") {
+            totalGold++;
+            row.push("G");
+          } else if (ch === "D") {
+            exitPos = { r, c };
+            row.push("D");
+          } else {
+            row.push(ch);
+          }
+        }
+        map.push(row);
+      }
+      updateHud();
+    }
+
+    function updateHud() {
+      scoreEl.textContent = score;
+      goldLeftEl.textContent = totalGold - collectedGold;
+      livesEl.textContent = lives;
+    }
+
+    function getTile(r, c) {
+      if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return "#";
+      return map[r][c];
+    }
+
+    function isSolid(r, c) {
+      return getTile(r, c) === "#";
+    }
+
+    function digBrick(dir) {
+      const pc = Math.floor(player.x / TILE);
+      const pr = Math.floor(player.y / TILE);
+      const targetC = pc + dir;
+      const targetR = pr + 1;
+      if (targetR < ROWS - 1 && getTile(targetR, targetC) === "#" && getTile(pr, targetC) !== "#") {
+        map[targetR][targetC] = " ";
+        dugHoles.push({ r: targetR, c: targetC, timer: 5.0 });
+        beep(220, 0.12, "sawtooth", 0.12);
+      }
+    }
+
+    function startGame() {
+      if (gameLoopId) cancelAnimationFrame(gameLoopId);
+      score = 0;
+      lives = 3;
+      loadLevel();
+      isRunning = true;
+      startBtn.textContent = "重新開始";
+      statusMsg.textContent = "遊戲進行中！收集所有寶藏並避開殭屍";
+      lastTime = performance.now();
+      gameLoopId = requestAnimationFrame(loop);
+    }
+
+    function respawnPlayer() {
+      lives--;
+      updateHud();
+      beep(150, 0.3, "sawtooth", 0.2);
+      if (lives <= 0) {
+        finishGame("失敗");
+      } else {
+        statusMsg.textContent = `被抓到了！剩餘 ${lives} 條命`;
+        loadLevel();
+      }
+    }
+
+    async function finishGame(resultLabel) {
+      isRunning = false;
+      draw();
+      const playerName = playerNameInput.value.trim() || "匿名玩家";
+      statusMsg.textContent = `遊戲結束（${resultLabel}）！分數：${score}，正在儲存...`;
+      await saveScore(playerName, score, resultLabel);
+      await loadLeaderboard();
+    }
+
+    function updatePlayer(dt) {
+      const pc = Math.floor(player.x / TILE);
+      const pr = Math.floor(player.y / TILE);
+      const curTile = getTile(pr, pc);
+      const belowTile = getTile(pr + 1, pc);
+
+      const onLadder = curTile === "H";
+      const onBar = curTile === "-";
+      const standing = isSolid(pr + 1, pc) || belowTile === "H";
+
+      const moveLeft = keys["arrowleft"] || keys["a"];
+      const moveRight = keys["arrowright"] || keys["d"];
+      const moveUp = keys["arrowup"] || keys["w"];
+      const moveDown = keys["arrowdown"] || keys["s"];
+
+      let dx = 0;
+      let dy = 0;
+
+      // 重力掉落
+      if (!standing && !onLadder && !(onBar && !moveDown)) {
+        dy = player.speed * 1.15;
+      } else {
+        if (moveLeft) { dx = -player.speed; player.dir = -1; }
+        if (moveRight) { dx = player.speed; player.dir = 1; }
+        if (moveUp && onLadder) dy = -player.speed;
+        if (moveDown && (onLadder || belowTile === "H" || onBar)) dy = player.speed;
+      }
+
+      // 水平移動碰撞檢查
+      const nextX = player.x + dx * dt;
+      const checkC = Math.floor((nextX + (dx > 0 ? 10 : -10)) / TILE);
+      if (!isSolid(pr, checkC)) {
+        player.x = nextX;
+      }
+
+      // 垂直移動碰撞檢查
+      const nextY = player.y + dy * dt;
+      const checkR = Math.floor((nextY + (dy > 0 ? 12 : -12)) / TILE);
+      if (!isSolid(checkR, Math.floor(player.x / TILE))) {
+        player.y = nextY;
+      } else if (dy > 0) {
+        player.y = (checkR - 1) * TILE + TILE / 2;
+      }
+
+      // 邊界限制
+      player.x = Math.max(TILE + 8, Math.min(canvas.width - TILE - 8, player.x));
+
+      // 撿取金幣 / 鑰匙
+      const newC = Math.floor(player.x / TILE);
+      const newR = Math.floor(player.y / TILE);
+      if (getTile(newR, newC) === "G") {
+        map[newR][newC] = " ";
+        collectedGold++;
+        score += 100;
+        updateHud();
+        beep(880, 0.12, "triangle", 0.18);
+        if (collectedGold === totalGold) {
+          statusMsg.textContent = "寶藏已收齊！快走進頂部發亮的逃生門！";
+        }
+      }
+
+      // 進入逃生門過關
+      if (collectedGold === totalGold && newR === exitPos.r && newC === exitPos.c) {
+        score += 500;
+        updateHud();
+        beep(1046, 0.35, "sine", 0.2);
+        finishGame("通關");
+      }
+    }
+
+    function updateEnemies(dt) {
+      for (const e of enemies) {
+        if (e.trappedTimer > 0) {
+          e.trappedTimer -= dt;
+          if (e.trappedTimer <= 0) {
+            e.y -= TILE; // 爬出洞
+          }
+          continue;
+        }
+
+        const ec = Math.floor(e.x / TILE);
+        const er = Math.floor(e.y / TILE);
+
+        // 掉進挖好的洞
+        const hole = dugHoles.find(h => h.r === er && h.c === ec);
+        if (hole) {
+          e.trappedTimer = 3.0;
+          score += 50;
+          updateHud();
+          continue;
+        }
+
+        // 重力
+        if (!isSolid(er + 1, ec) && getTile(er + 1, ec) !== "H") {
+          e.y += 95 * dt;
+        } else {
+          // 左右巡邏與簡易追擊
+          const nextX = e.x + e.dir * e.speed * dt;
+          const aheadC = Math.floor((nextX + e.dir * 12) / TILE);
+          if (isSolid(er, aheadC) || (!isSolid(er + 1, aheadC) && getTile(er + 1, aheadC) !== "H")) {
+            e.dir *= -1;
+          } else {
+            e.x = nextX;
+          }
+        }
+
+        // 碰撞玩家
+        const dist = Math.hypot(e.x - player.x, e.y - player.y);
+        if (dist < 18) {
+          respawnPlayer();
+          return;
+        }
+      }
+    }
+
+    function updateHoles(dt) {
+      for (let i = dugHoles.length - 1; i >= 0; i--) {
+        dugHoles[i].timer -= dt;
+        if (dugHoles[i].timer <= 0) {
+          const { r, c } = dugHoles[i];
+          map[r][c] = "#";
+          // 如果敵人還在洞裡被埋住，給額外分數並重生於上方
+          for (const e of enemies) {
+            if (Math.floor(e.y / TILE) === r && Math.floor(e.x / TILE) === c) {
+              e.y = (r - 1) * TILE + TILE / 2;
+              e.trappedTimer = 0;
+              score += 100;
+              updateHud();
+            }
+          }
+          dugHoles.splice(i, 1);
+        }
+      }
+    }
+
+    function drawBrick(x, y) {
+      ctx.fillStyle = "#c62828";
+      ctx.fillRect(x, y, TILE, TILE);
+      ctx.strokeStyle = "#e0e0e0";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2);
+      ctx.beginPath();
+      ctx.moveTo(x, y + TILE / 2);
+      ctx.lineTo(x + TILE, y + TILE / 2);
+      ctx.moveTo(x + TILE / 2, y);
+      ctx.lineTo(x + TILE / 2, y + TILE / 2);
+      ctx.moveTo(x + TILE / 4, y + TILE / 2);
+      ctx.lineTo(x + TILE / 4, y + TILE);
+      ctx.stroke();
+    }
+
+    function drawLadder(x, y) {
+      ctx.strokeStyle = "#ffeb3b";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x + 5, y);
+      ctx.lineTo(x + 5, y + TILE);
+      ctx.moveTo(x + TILE - 5, y);
+      ctx.lineTo(x + TILE - 5, y + TILE);
+      for (let i = 4; i < TILE; i += 8) {
+        ctx.moveTo(x + 5, y + i);
+        ctx.lineTo(x + TILE - 5, y + i);
+      }
+      ctx.stroke();
+    }
+
+    function draw() {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const ch = map[r][c];
+          const x = c * TILE;
+          const y = r * TILE;
+
+          if (ch === "#") {
+            drawBrick(x, y);
+          } else if (ch === "H") {
+            drawLadder(x, y);
+          } else if (ch === "-") {
+            ctx.strokeStyle = "#4caf50";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(x, y + 8);
+            ctx.lineTo(x + TILE, y + 8);
+            ctx.stroke();
+          } else if (ch === "G") {
+            // 金色寶藏 / 鑰匙
+            ctx.fillStyle = "#ffd600";
+            ctx.fillRect(x + 8, y + 14, 16, 12);
+            ctx.strokeStyle = "#ffab00";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x + 8, y + 14, 16, 12);
+          } else if (ch === "D") {
+            const open = collectedGold === totalGold;
+            ctx.fillStyle = open ? "#ffd54f" : "#616161";
+            ctx.beginPath();
+            ctx.arc(x + TILE / 2, y + 14, 12, Math.PI, 0);
+            ctx.lineTo(x + TILE / 2 + 12, y + TILE);
+            ctx.lineTo(x + TILE / 2 - 12, y + TILE);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = open ? "#fff59d" : "#9e9e9e";
+            ctx.stroke();
+          }
+        }
+      }
+
+      // 畫玩家
+      ctx.fillStyle = "#ffcc80"; // 頭
+      ctx.beginPath();
+      ctx.arc(player.x, player.y - 6, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#795548"; // 頭髮
+      ctx.fillRect(player.x - 7, player.y - 14, 14, 6);
+      ctx.fillStyle = "#29b6f6"; // 身體
+      ctx.fillRect(player.x - 6, player.y + 1, 12, 11);
+
+      // 畫敵人 (殭屍風格)
+      for (const e of enemies) {
+        ctx.fillStyle = e.trappedTimer > 0 ? "#81c784" : "#546e7a";
+        ctx.beginPath();
+        ctx.arc(e.x, e.y - 6, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#37474f";
+        ctx.fillRect(e.x - 6, e.y + 1, 12, 11);
+        // 紅眼睛
+        ctx.fillStyle = "#ff5252";
+        ctx.fillRect(e.x + (e.dir > 0 ? 1 : -4), e.y - 8, 3, 3);
+      }
+    }
+
+    function loop(timestamp) {
+      if (!isRunning) return;
+      const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+      lastTime = timestamp;
+
+      updateHoles(dt);
+      updatePlayer(dt);
+      updateEnemies(dt);
+      draw();
+
+      gameLoopId = requestAnimationFrame(loop);
+    }
+
+    // 呼叫 GAS POST 儲存分數
+    async function saveScore(name, finalScore, resultLabel) {
+      if (GAS_WEB_APP_URL.includes("YOUR_SCRIPT_ID")) {
+        statusMsg.textContent = `遊戲結束（${resultLabel}）！分數：${finalScore}（尚未設定 GAS 網址）`;
+        return;
+      }
+      try {
+        const res = await fetch(GAS_WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ name, score: finalScore, result: resultLabel })
+        });
+        const data = await res.json();
+        if (data.status === "ok") {
+          statusMsg.textContent = `已儲存！${name}：${finalScore} 分（${resultLabel}）`;
+        } else {
+          statusMsg.textContent = `儲存失敗：${data.message}`;
+        }
+      } catch (err) {
+        statusMsg.textContent = "連線後端失敗，請確認 GAS 部署權限";
+      }
+    }
+
+    // 呼叫 GAS GET 讀取排行榜
+    async function loadLeaderboard() {
+      if (GAS_WEB_APP_URL.includes("YOUR_SCRIPT_ID")) return;
+      try {
+        const res = await fetch(GAS_WEB_APP_URL);
+        const data = await res.json();
+        if (data.status === "ok" && Array.isArray(data.leaderboard)) {
+          leaderboardBody.innerHTML = data.leaderboard.length
+            ? data.leaderboard.map((item, idx) =>
+                `<tr><td>${idx + 1}</td><td>${escapeHtml(item.name)}</td><td>${item.score}</td></tr>`
+              ).join("")
+            : `<tr><td colspan="3" style="text-align:center;color:#888;">尚無資料</td></tr>`;
+        }
+      } catch (err) {
+        console.error("讀取排行榜失敗:", err);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        "&": "&", "<": "<", ">": ">", '"': """, "'": "'"
+      }[m]));
+    }
+
+    startBtn.addEventListener("click", startGame);
+    refreshBtn.addEventListener("click", loadLeaderboard);
+
+    // 初始化
+    loadLevel();
+    draw();
+    loadLeaderboard();
+  </script>
+</body>
+</html>
