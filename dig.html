@@ -160,7 +160,7 @@
       }
     });
 
-    // ====== 請填入您部署的 GAS 網頁應用程式網址 ======
+    // ====== GAS 網頁應用程式網址 ======
     const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxzLuHCaC-T7cul9qMFMC5n8FgYod0VV0RsOb2sWJ950_qL4pdfJEouCKSByf8tMt_z/exec";
 
     const canvas = document.getElementById("gameCanvas");
@@ -627,7 +627,11 @@
 
     function escapeHtml(str) {
       return String(str).replace(/[&<>"']/g, (m) => ({
-        "&": "&", "<": "<", ">": ">", '"': """, "'": "'"
+        "&": "&",
+        "<": "<",
+        ">": ">",
+        '"': """,
+        "'": "'"
       }[m]));
     }
 
